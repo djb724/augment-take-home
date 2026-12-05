@@ -1,0 +1,78 @@
+import os
+from collections.abc import Iterator
+from datetime import datetime, timezone
+from typing import Annotated
+
+from fastapi import Depends
+from sqlmodel import Field, Session, SQLModel, UniqueConstraint, create_engine
+
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/app"
+)
+
+engine = create_engine(DATABASE_URL)
+
+
+def get_session() -> Iterator[Session]:
+    with Session(engine) as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class BaseModel(SQLModel):
+    id: int | None = Field(default=None, primary_key=True)
+    created_on: datetime = Field(default_factory=utcnow)
+    modified_on: datetime = Field(
+        default_factory=utcnow, sa_column_kwargs={"onupdate": utcnow}
+    )
+
+
+class User(BaseModel, table=True):
+    name: str
+    email: str = Field(unique=True, index=True)
+    password: str  # stored in plaintext
+
+
+class UserRead(BaseModel):
+    """User without the password, for API responses."""
+
+    name: str
+    email: str
+
+
+class SpecialPurposeVehicle(BaseModel, table=True):
+    """
+    Current inventory of special purpose vehicles and their total shares.
+    """
+
+    name: str = Field(unique=True)
+    total_shares: int = Field(ge=0)
+    available_shares: int = Field(ge=0)
+
+class Ownership(BaseModel, table=True):
+    """
+    Describes which user owns how many shares of an SPV.
+    """
+
+    __table_args__ = (UniqueConstraint("user_id", "vehicle_id"),)
+
+    user_id: int = Field(foreign_key="user.id", index=True)
+    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    shares: int = Field(ge=0)
+
+
+class Transaction(BaseModel, table=True):
+    """
+    Log of all transactions that have taken place.
+    """
+
+    from_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    to_user_id: int = Field(foreign_key="user.id", index=True)
+    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    amount: int = Field(gt=0)
