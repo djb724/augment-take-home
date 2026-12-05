@@ -24,4 +24,6 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
+# Migrations run at container start, not build: the database is not reachable during the build
+ENTRYPOINT ["/app/scripts/entrypoint.sh"]
 CMD ["fastapi", "run", "src/main.py", "--host", "0.0.0.0", "--port", "8000"]
