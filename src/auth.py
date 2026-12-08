@@ -3,9 +3,10 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from models import User, engine
+from models import SessionDep, User, engine
 
 security = HTTPBasic()
 
@@ -25,6 +26,22 @@ def get_current_user(
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Basic"},
         )
+    return user
+
+
+def create_user(session: SessionDep, name: str, email: str, password: str) -> User:
+    """Create a user. Raises 409 if the email is already registered."""
+    try:
+        user = User(name=name, email=email, password=password)
+        session.add(user)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
+    session.refresh(user)
     return user
 
 
