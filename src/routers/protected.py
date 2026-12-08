@@ -3,8 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from sqlmodel import select
+
 from auth import CurrentUser, get_current_user
-from models import SessionDep
+from models import Ownership, SessionDep, SpecialPurposeVehicle
 from transactions import purchase_from_broker, purchase_from_user
 
 protected_router = APIRouter(tags=["protected"], dependencies=[Depends(get_current_user)])
@@ -30,6 +32,27 @@ class TransactionRead(BaseModel):
     vehicle_id: int
     amount: int
     created_on: datetime
+
+
+class HoldingRead(BaseModel):
+    vehicle_id: int
+    vehicle_name: str
+    shares: int
+
+
+@protected_router.get("/holdings", response_model=list[HoldingRead])
+def list_holdings(user: CurrentUser, session: SessionDep):
+    """The current user's non-zero holdings, one entry per vehicle."""
+    rows = session.exec(
+        select(SpecialPurposeVehicle.id, SpecialPurposeVehicle.name, Ownership.shares)
+        .join(SpecialPurposeVehicle, Ownership.vehicle_id == SpecialPurposeVehicle.id)
+        .where(Ownership.user_id == user.id, Ownership.shares > 0)
+        .order_by(SpecialPurposeVehicle.id)
+    ).all()
+    return [
+        HoldingRead(vehicle_id=vehicle_id, vehicle_name=name, shares=shares)
+        for vehicle_id, name, shares in rows
+    ]
 
 
 @protected_router.post(
