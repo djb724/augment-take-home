@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends
-from sqlmodel import Field, Session, SQLModel, UniqueConstraint, create_engine
+from sqlmodel import Field, Relationship, Session, SQLModel, UniqueConstraint, create_engine
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/app"
@@ -59,6 +59,7 @@ class SpecialPurposeVehicle(MutableModel, table=True):
     name: str = Field(unique=True)
     total_shares: int = Field(ge=0)
     available_shares: int = Field(ge=0)
+    share_value: int = Field(ge=1)
 
 class Holding(MutableModel, table=True):
     """
@@ -69,6 +70,7 @@ class Holding(MutableModel, table=True):
 
     user_id: int = Field(foreign_key="user.id", index=True)
     vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    vehicle: SpecialPurposeVehicle = Relationship()
     shares: int = Field(ge=0)
 
 
@@ -81,4 +83,5 @@ class Transaction(BaseModel, table=True):
     from_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     to_user_id: int = Field(foreign_key="user.id", index=True)
     vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    vehicle: SpecialPurposeVehicle = Relationship()
     amount: int = Field(gt=0)

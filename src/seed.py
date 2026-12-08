@@ -12,6 +12,7 @@ from transactions import purchase_from_broker, purchase_from_user
 USER_COUNT = 50
 VEHICLE_COUNT = 100
 SHARE_OPTIONS = (50, 100, 500, 1000)
+SHARE_VALUE_RANGE = (1, 50)
 PASSWORD = "password"
 
 BROKER_PURCHASES = 500
@@ -27,7 +28,8 @@ def _truncate_all(session: Session) -> None:
 def reseed(session: Session) -> None:
     """
     Truncate every application table, then create USER_COUNT users and VEHICLE_COUNT
-    vehicles. Each vehicle starts with one of SHARE_OPTIONS shares, all held by the broker.
+    vehicles. Each vehicle starts with one of SHARE_OPTIONS shares, all held by the broker,
+    and a random share value in SHARE_VALUE_RANGE.
     """
     with session.begin():
         _truncate_all(session)
@@ -39,7 +41,10 @@ def reseed(session: Session) -> None:
             shares = random.choice(SHARE_OPTIONS)
             session.add(
                 SpecialPurposeVehicle(
-                    name=f"Vehicle {i}", total_shares=shares, available_shares=shares
+                    name=f"Vehicle {i}",
+                    total_shares=shares,
+                    available_shares=shares,
+                    share_value=random.randint(*SHARE_VALUE_RANGE),
                 )
             )
 
