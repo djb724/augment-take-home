@@ -26,7 +26,7 @@ def utcnow() -> datetime:
 
 
 class BaseModel(SQLModel):
-    id: int | None = Field(default=None, primary_key=True)
+    id: int = Field(default=None, primary_key=True)
     created_on: datetime = Field(default_factory=utcnow)
     modified_on: datetime = Field(
         default_factory=utcnow, sa_column_kwargs={"onupdate": utcnow}
