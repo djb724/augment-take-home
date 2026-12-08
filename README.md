@@ -23,6 +23,8 @@ In the docs page, run `POST /admin/seed`. This wipes all tables, then loads 50 u
 
 Seeded users are `user1@example.com` through `user50@example.com`, password `password`.
 
+You can impersonate any of these users by logging in as `user##@example.com` with password `password`.
+
 ## Create a test user
 
 In the docs page, run `POST /signup` with a name, email and password.
