@@ -1,13 +1,9 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 
-from sqlalchemy.orm import contains_eager
-from sqlmodel import func, select
-
 from auth import CurrentUser, get_current_user
-from models import Holding, HoldingRead, SessionDep, SpecialPurposeVehicle, TransactionRead
+from holdings import HoldingsPage, list_user_holdings
+from models import SessionDep, TransactionRead
 from pagination import Limit, Offset, Page
 from transactions import list_user_transactions, purchase_from_broker, purchase_from_user
 
@@ -25,10 +21,6 @@ class PurchaseFromUserRequest(BaseModel):
     shares: int = Field(gt=0)
 
 
-class HoldingsPage(Page[HoldingRead]):
-    total_value: int
-
-
 @protected_router.get("/holdings", response_model=HoldingsPage)
 def list_holdings(
     user: CurrentUser, session: SessionDep, offset: Offset = 0, limit: Limit = 50
@@ -37,32 +29,7 @@ def list_holdings(
     The current user's non-zero holdings, one entry per vehicle, with each holding's
     value and the value of all of them together (not just this page).
     """
-    owned = (Holding.user_id == user.id, Holding.shares > 0)
-    total, total_value = session.exec(
-        select(
-            func.count(),
-            func.coalesce(func.sum(Holding.shares * SpecialPurposeVehicle.share_value), 0),
-        )
-        .select_from(Holding)
-        .join(Holding.vehicle)
-        .where(*owned)
-    ).one()
-
-    holdings = session.exec(
-        select(Holding)
-        .join(Holding.vehicle)
-        .options(contains_eager(Holding.vehicle))
-        .where(*owned)
-        .order_by(Holding.vehicle_id)
-        .offset(offset)
-        .limit(limit)
-    ).all()
-
-    return HoldingsPage(
-        items=holdings,
-        total=total,
-        total_value=total_value,
-    )
+    return list_user_holdings(session, user.id, offset, limit)
 
 
 @protected_router.get("/transactions", response_model=Page[TransactionRead])
