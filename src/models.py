@@ -61,27 +61,48 @@ class SpecialPurposeVehicle(MutableModel, table=True):
     available_shares: int = Field(ge=0)
     share_value: int = Field(ge=1)
 
-class Holding(MutableModel, table=True):
+
+class HoldingBase(MutableModel):
+    user_id: int = Field(foreign_key="user.id", index=True)
+    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    shares: int = Field(ge=0)
+
+
+class Holding(HoldingBase, table=True):
     """
     Describes which user owns how many shares of an SPV.
     """
 
     __table_args__ = (UniqueConstraint("user_id", "vehicle_id"),)
 
-    user_id: int = Field(foreign_key="user.id", index=True)
-    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
     vehicle: SpecialPurposeVehicle = Relationship()
-    shares: int = Field(ge=0)
 
 
-class Transaction(BaseModel, table=True):
+class HoldingRead(HoldingBase):
+    """Holding with its vehicle nested, for API responses."""
+
+    vehicle: SpecialPurposeVehicle
+
+
+class TransactionBase(BaseModel):
+    from_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    to_user_id: int = Field(foreign_key="user.id", index=True)
+    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
+    amount: int = Field(gt=0)
+    # Value of the shares moved, at the vehicle's share_value when the trade happened.
+    total_value: int = Field(ge=0)
+
+
+class Transaction(TransactionBase, table=True):
     """
     Log of all transactions that have taken place. Immutable once written,
     so it has no modified_on.
     """
 
-    from_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
-    to_user_id: int = Field(foreign_key="user.id", index=True)
-    vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
     vehicle: SpecialPurposeVehicle = Relationship()
-    amount: int = Field(gt=0)
+
+
+class TransactionRead(TransactionBase):
+    """Transaction with its vehicle nested, for API responses."""
+
+    vehicle: SpecialPurposeVehicle

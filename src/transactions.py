@@ -1,6 +1,6 @@
 from fastapi import HTTPException, status
-from sqlmodel import select
-
+from sqlalchemy.orm import joinedload
+from sqlmodel import func, or_, select
 from models import Holding, SessionDep, SpecialPurposeVehicle, Transaction, User
 
 
@@ -55,6 +55,7 @@ def _credit(session: SessionDep, holding: Holding | None, user_id: int, vehicle_
     session.add(holding)
 
 
+
 def purchase_from_broker(
     session: SessionDep,
     user: User,
@@ -83,6 +84,7 @@ def purchase_from_broker(
             to_user_id=user.id,
             vehicle_id=locked_vehicle.id,
             amount=shares,
+            total_value=shares * locked_vehicle.share_value,
         )
         session.add(transaction)
 
@@ -107,7 +109,7 @@ def purchase_from_user(
             )
 
         _get_or_404(session, User, from_user_id)
-        _get_or_404(session, SpecialPurposeVehicle, vehicle_id)
+        vehicle = _get_or_404(session, SpecialPurposeVehicle, vehicle_id)
 
         # Lock both holding rows in a consistent order (by user id) to avoid deadlocks
         # between two users trading with each other at the same time.
@@ -132,7 +134,31 @@ def purchase_from_user(
             to_user_id=user.id,
             vehicle_id=vehicle_id,
             amount=shares,
+            total_value=shares * vehicle.share_value,
         )
         session.add(transaction)
 
     return transaction
+
+
+def list_user_transactions(
+    session: SessionDep, user_id: int, offset: int, limit: int
+) -> dict:
+    """
+    A page of the transactions where `user_id` is the buyer or the seller, newest
+    first, with each transaction's vehicle loaded, plus the total count across all pages.
+    """
+    involves_user = or_(Transaction.from_user_id == user_id, Transaction.to_user_id == user_id)
+    total = session.exec(
+        select(func.count()).select_from(Transaction).where(involves_user)
+    ).one()
+    items = session.exec(
+        select(Transaction)
+        .options(joinedload(Transaction.vehicle))
+        .where(involves_user)
+        # id breaks ties between transactions created in the same instant
+        .order_by(Transaction.created_on.desc(), Transaction.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return {"items": items, "total": total}

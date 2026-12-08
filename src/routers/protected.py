@@ -1,15 +1,15 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from sqlalchemy.orm import contains_eager
 from sqlmodel import func, select
 
 from auth import CurrentUser, get_current_user
-from models import Holding, SessionDep, SpecialPurposeVehicle
+from models import Holding, HoldingRead, SessionDep, SpecialPurposeVehicle, TransactionRead
 from pagination import Limit, Offset, Page
-from transactions import purchase_from_broker, purchase_from_user
+from transactions import list_user_transactions, purchase_from_broker, purchase_from_user
 
 protected_router = APIRouter(tags=["protected"], dependencies=[Depends(get_current_user)])
 
@@ -23,25 +23,6 @@ class PurchaseFromUserRequest(BaseModel):
     vehicle_id: int
     from_user_id: int
     shares: int = Field(gt=0)
-
-
-class TransactionRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    from_user_id: int | None
-    to_user_id: int
-    vehicle_id: int
-    amount: int
-    created_on: datetime
-
-
-class HoldingRead(BaseModel):
-    vehicle_id: int
-    vehicle_name: str
-    shares: int
-    share_value: int
-    value: int
 
 
 class HoldingsPage(Page[HoldingRead]):
@@ -78,19 +59,18 @@ def list_holdings(
     ).all()
 
     return HoldingsPage(
-        items=[
-            HoldingRead(
-                vehicle_id=h.vehicle_id,
-                vehicle_name=h.vehicle.name,
-                shares=h.shares,
-                share_value=h.vehicle.share_value,
-                value=h.shares * h.vehicle.share_value,
-            )
-            for h in holdings
-        ],
+        items=holdings,
         total=total,
         total_value=total_value,
     )
+
+
+@protected_router.get("/transactions", response_model=Page[TransactionRead])
+def list_transactions(
+    user: CurrentUser, session: SessionDep, offset: Offset = 0, limit: Limit = 50
+):
+    """The current user's transactions as buyer or seller, newest first."""
+    return list_user_transactions(session, user.id, offset, limit)
 
 
 @protected_router.post(
