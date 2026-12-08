@@ -1,7 +1,7 @@
 from fastapi import HTTPException, status
 from sqlmodel import select
 
-from models import Ownership, SessionDep, SpecialPurposeVehicle, Transaction, User
+from models import Holding, SessionDep, SpecialPurposeVehicle, Transaction, User
 
 
 def _validate_share_count(shares: int) -> None:
@@ -39,20 +39,20 @@ def _lock_vehicle(session: SessionDep, vehicle_id: int) -> SpecialPurposeVehicle
     return vehicle
 
 
-def _lock_ownership(session: SessionDep, user_id: int, vehicle_id: int) -> Ownership | None:
+def _lock_holding(session: SessionDep, user_id: int, vehicle_id: int) -> Holding | None:
     return session.exec(
-        select(Ownership)
-        .where(Ownership.user_id == user_id, Ownership.vehicle_id == vehicle_id)
+        select(Holding)
+        .where(Holding.user_id == user_id, Holding.vehicle_id == vehicle_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
 
 
-def _credit(session: SessionDep, ownership: Ownership | None, user_id: int, vehicle_id: int, shares: int) -> None:
-    if ownership is None:
-        ownership = Ownership(user_id=user_id, vehicle_id=vehicle_id, shares=0)
-    ownership.shares += shares
-    session.add(ownership)
+def _credit(session: SessionDep, holding: Holding | None, user_id: int, vehicle_id: int, shares: int) -> None:
+    if holding is None:
+        holding = Holding(user_id=user_id, vehicle_id=vehicle_id, shares=0)
+    holding.shares += shares
+    session.add(holding)
 
 
 def purchase_from_broker(
@@ -75,8 +75,8 @@ def purchase_from_broker(
         locked_vehicle.available_shares -= shares
         session.add(locked_vehicle)
 
-        ownership = _lock_ownership(session, user.id, locked_vehicle.id)
-        _credit(session, ownership, user.id, locked_vehicle.id, shares)
+        holding = _lock_holding(session, user.id, locked_vehicle.id)
+        _credit(session, holding, user.id, locked_vehicle.id, shares)
 
         transaction = Transaction(
             from_user_id=None,
@@ -109,22 +109,22 @@ def purchase_from_user(
         _get_or_404(session, User, from_user_id)
         _get_or_404(session, SpecialPurposeVehicle, vehicle_id)
 
-        # Lock both ownership rows in a consistent order (by user id) to avoid deadlocks
+        # Lock both holding rows in a consistent order (by user id) to avoid deadlocks
         # between two users trading with each other at the same time.
-        locked: dict[int, Ownership | None] = {}
+        locked: dict[int, Holding | None] = {}
         for user_id in sorted((user.id, from_user_id)):
-            locked[user_id] = _lock_ownership(session, user_id, vehicle_id)
+            locked[user_id] = _lock_holding(session, user_id, vehicle_id)
 
-        seller_ownership = locked[from_user_id]
-        available = seller_ownership.shares if seller_ownership else 0
+        seller_holding = locked[from_user_id]
+        available = seller_holding.shares if seller_holding else 0
         if available < shares:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Seller only owns {available} shares",
             )
 
-        seller_ownership.shares -= shares
-        session.add(seller_ownership)
+        seller_holding.shares -= shares
+        session.add(seller_holding)
         _credit(session, locked[user.id], user.id, vehicle_id, shares)
 
         transaction = Transaction(

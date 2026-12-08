@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import select
 
 from auth import CurrentUser, get_current_user
-from models import Ownership, SessionDep, SpecialPurposeVehicle
+from models import Holding, SessionDep, SpecialPurposeVehicle
 from transactions import purchase_from_broker, purchase_from_user
 
 protected_router = APIRouter(tags=["protected"], dependencies=[Depends(get_current_user)])
@@ -44,9 +44,9 @@ class HoldingRead(BaseModel):
 def list_holdings(user: CurrentUser, session: SessionDep):
     """The current user's non-zero holdings, one entry per vehicle."""
     rows = session.exec(
-        select(SpecialPurposeVehicle.id, SpecialPurposeVehicle.name, Ownership.shares)
-        .join(SpecialPurposeVehicle, Ownership.vehicle_id == SpecialPurposeVehicle.id)
-        .where(Ownership.user_id == user.id, Ownership.shares > 0)
+        select(SpecialPurposeVehicle.id, SpecialPurposeVehicle.name, Holding.shares)
+        .join(SpecialPurposeVehicle, Holding.vehicle_id == SpecialPurposeVehicle.id)
+        .where(Holding.user_id == user.id, Holding.shares > 0)
         .order_by(SpecialPurposeVehicle.id)
     ).all()
     return [

@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlmodel import Session, SQLModel, select
 
-from models import Ownership, SpecialPurposeVehicle, User, engine
+from models import Holding, SpecialPurposeVehicle, User, engine
 from transactions import purchase_from_broker, purchase_from_user
 
 USER_COUNT = 50
@@ -67,7 +67,7 @@ def seed_transactions() -> None:
         }
         # (user_id, vehicle_id) -> shares, tracked locally so every generated trade is valid
         holdings = {
-            (o.user_id, o.vehicle_id): o.shares for o in session.exec(select(Ownership))
+            (o.user_id, o.vehicle_id): o.shares for o in session.exec(select(Holding))
         }
 
     if len(users) < 2:

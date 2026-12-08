@@ -28,25 +28,30 @@ def utcnow() -> datetime:
 class BaseModel(SQLModel):
     id: int = Field(default=None, primary_key=True)
     created_on: datetime = Field(default_factory=utcnow)
+
+
+class MutableModel(BaseModel):
+    """Base for rows that can be updated after creation."""
+
     modified_on: datetime = Field(
         default_factory=utcnow, sa_column_kwargs={"onupdate": utcnow}
     )
 
 
-class User(BaseModel, table=True):
+class User(MutableModel, table=True):
     name: str
     email: str = Field(unique=True, index=True)
     password: str  # stored in plaintext
 
 
-class UserRead(BaseModel):
+class UserRead(MutableModel):
     """User without the password, for API responses."""
 
     name: str
     email: str
 
 
-class SpecialPurposeVehicle(BaseModel, table=True):
+class SpecialPurposeVehicle(MutableModel, table=True):
     """
     Current inventory of special purpose vehicles and their total shares.
     """
@@ -55,7 +60,7 @@ class SpecialPurposeVehicle(BaseModel, table=True):
     total_shares: int = Field(ge=0)
     available_shares: int = Field(ge=0)
 
-class Ownership(BaseModel, table=True):
+class Holding(MutableModel, table=True):
     """
     Describes which user owns how many shares of an SPV.
     """
@@ -69,7 +74,8 @@ class Ownership(BaseModel, table=True):
 
 class Transaction(BaseModel, table=True):
     """
-    Log of all transactions that have taken place.
+    Log of all transactions that have taken place. Immutable once written,
+    so it has no modified_on.
     """
 
     from_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)

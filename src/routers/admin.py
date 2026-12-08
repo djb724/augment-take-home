@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import SQLModel, func, select
 
 from models import (
-    Ownership,
+    Holding,
     SessionDep,
     SpecialPurposeVehicle,
     Transaction,
@@ -48,9 +48,9 @@ def list_vehicles(session: SessionDep, offset: Offset = 0, limit: Limit = 50):
     return paginate(session, SpecialPurposeVehicle, offset, limit)
 
 
-@admin_router.get("/ownerships", response_model=Page[Ownership])
-def list_ownerships(session: SessionDep, offset: Offset = 0, limit: Limit = 50):
-    return paginate(session, Ownership, offset, limit)
+@admin_router.get("/holdings", response_model=Page[Holding])
+def list_holdings(session: SessionDep, offset: Offset = 0, limit: Limit = 50):
+    return paginate(session, Holding, offset, limit)
 
 
 @admin_router.get("/transactions", response_model=Page[Transaction])
