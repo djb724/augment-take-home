@@ -3,10 +3,12 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from sqlmodel import select
+from sqlalchemy.orm import contains_eager
+from sqlmodel import func, select
 
 from auth import CurrentUser, get_current_user
 from models import Holding, SessionDep, SpecialPurposeVehicle
+from pagination import Limit, Offset, Page
 from transactions import purchase_from_broker, purchase_from_user
 
 protected_router = APIRouter(tags=["protected"], dependencies=[Depends(get_current_user)])
@@ -38,21 +40,57 @@ class HoldingRead(BaseModel):
     vehicle_id: int
     vehicle_name: str
     shares: int
+    share_value: int
+    value: int
 
 
-@protected_router.get("/holdings", response_model=list[HoldingRead])
-def list_holdings(user: CurrentUser, session: SessionDep):
-    """The current user's non-zero holdings, one entry per vehicle."""
-    rows = session.exec(
-        select(SpecialPurposeVehicle.id, SpecialPurposeVehicle.name, Holding.shares)
-        .join(SpecialPurposeVehicle, Holding.vehicle_id == SpecialPurposeVehicle.id)
-        .where(Holding.user_id == user.id, Holding.shares > 0)
-        .order_by(SpecialPurposeVehicle.id)
+class HoldingsPage(Page[HoldingRead]):
+    total_value: int
+
+
+@protected_router.get("/holdings", response_model=HoldingsPage)
+def list_holdings(
+    user: CurrentUser, session: SessionDep, offset: Offset = 0, limit: Limit = 50
+):
+    """
+    The current user's non-zero holdings, one entry per vehicle, with each holding's
+    value and the value of all of them together (not just this page).
+    """
+    owned = (Holding.user_id == user.id, Holding.shares > 0)
+    total, total_value = session.exec(
+        select(
+            func.count(),
+            func.coalesce(func.sum(Holding.shares * SpecialPurposeVehicle.share_value), 0),
+        )
+        .select_from(Holding)
+        .join(Holding.vehicle)
+        .where(*owned)
+    ).one()
+
+    holdings = session.exec(
+        select(Holding)
+        .join(Holding.vehicle)
+        .options(contains_eager(Holding.vehicle))
+        .where(*owned)
+        .order_by(Holding.vehicle_id)
+        .offset(offset)
+        .limit(limit)
     ).all()
-    return [
-        HoldingRead(vehicle_id=vehicle_id, vehicle_name=name, shares=shares)
-        for vehicle_id, name, shares in rows
-    ]
+
+    return HoldingsPage(
+        items=[
+            HoldingRead(
+                vehicle_id=h.vehicle_id,
+                vehicle_name=h.vehicle.name,
+                shares=h.shares,
+                share_value=h.vehicle.share_value,
+                value=h.shares * h.vehicle.share_value,
+            )
+            for h in holdings
+        ],
+        total=total,
+        total_value=total_value,
+    )
 
 
 @protected_router.post(

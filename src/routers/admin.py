@@ -1,6 +1,4 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, status
 from pydantic import BaseModel
 from sqlmodel import SQLModel, func, select
 
@@ -12,6 +10,7 @@ from models import (
     User,
     UserRead,
 )
+from pagination import Limit, Offset, Page
 from seed import (
     BROKER_PURCHASES,
     USER_COUNT,
@@ -22,15 +21,6 @@ from seed import (
 )
 
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
-
-Offset = Annotated[int, Query(ge=0)]
-Limit = Annotated[int, Query(ge=1, le=100)]
-
-
-class Page[T](BaseModel):
-    items: list[T]
-    total: int
-
 
 def paginate(session: SessionDep, model: type[SQLModel], offset: int, limit: int) -> dict:
     total = session.exec(select(func.count()).select_from(model)).one()
