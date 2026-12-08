@@ -141,7 +141,7 @@ def test_offset_past_the_end_is_an_empty_page(client, portfolio):
     assert holdings(client, user, offset=7)["items"] == []
 
 
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}])
 def test_invalid_pagination_is_rejected(client, make, params):
     r = client.get("/holdings", params=params, auth=auth(make.user()))
 

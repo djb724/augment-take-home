@@ -3,6 +3,7 @@
 import pytest
 from sqlmodel import Session, func, select
 
+from helpers import auth
 from models import Holding, SpecialPurposeVehicle, Transaction, User, engine
 from seed import BROKER_PURCHASES, USER_COUNT, USER_PURCHASES, VEHICLE_COUNT
 
@@ -44,8 +45,18 @@ def test_pages_partition_the_table_in_id_order(client, populated, path):
     assert seen == ids
 
 
+@pytest.mark.parametrize("path", [*LISTINGS, "/holdings", "/transactions"])
+def test_largest_offset_is_an_empty_page(client, make, path):
+    user = make.user()
+
+    r = client.get(path, params={"offset": 2**63 - 1}, auth=auth(user))
+
+    assert r.status_code == 200
+    assert r.json()["items"] == []
+
+
 @pytest.mark.parametrize("path", LISTINGS)
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}])
 def test_invalid_pagination_is_rejected(client, path, params):
     assert client.get(path, params=params).status_code == 422
 

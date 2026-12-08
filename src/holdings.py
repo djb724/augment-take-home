@@ -1,3 +1,4 @@
+from sqlalchemy import BigInteger, cast
 from sqlalchemy.orm import contains_eager
 from sqlmodel import func, select
 
@@ -17,10 +18,13 @@ def list_user_holdings(
     value and the value of all of them together (not just this page).
     """
     owned = (Holding.user_id == user_id, Holding.shares > 0)
+    # Both factors are int4, so multiply in bigint or a large position overflows; and
+    # sum(bigint) is numeric, so cast the total back to bigint to get an int out.
+    value = cast(Holding.shares, BigInteger) * SpecialPurposeVehicle.share_value
     total, total_value = session.exec(
         select(
             func.count(),
-            func.coalesce(func.sum(Holding.shares * SpecialPurposeVehicle.share_value), 0),
+            cast(func.coalesce(func.sum(value), 0), BigInteger),
         )
         .select_from(Holding)
         .join(Holding.vehicle)

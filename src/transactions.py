@@ -1,7 +1,8 @@
 from fastapi import HTTPException, status
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import joinedload
 from sqlmodel import func, or_, select
-from models import Holding, SessionDep, SpecialPurposeVehicle, Transaction, User
+from models import Holding, SessionDep, SpecialPurposeVehicle, Transaction, User, utcnow
 
 
 def _validate_share_count(shares: int) -> None:
@@ -19,7 +20,16 @@ def _not_found(model: type, id: int) -> HTTPException:
     )
 
 
+_MAX_ID = 2**31 - 1
+
+
+def _check_id(model: type, id: int) -> None:
+    if not 1 <= id <= _MAX_ID:
+        raise _not_found(model, id)
+
+
 def _get_or_404[T](session: SessionDep, model: type[T], id: int) -> T:
+    _check_id(model, id)
     obj = session.get(model, id)
     if obj is None:
         raise _not_found(model, id)
@@ -27,11 +37,14 @@ def _get_or_404[T](session: SessionDep, model: type[T], id: int) -> T:
 
 
 def _lock_vehicle(session: SessionDep, vehicle_id: int) -> SpecialPurposeVehicle:
-    """Load the vehicle with a row lock so concurrent purchases can't oversell it."""
+    """
+    Load the vehicle with a row lock so concurrent broker purchases can't oversell it.
+    """
+    _check_id(SpecialPurposeVehicle, vehicle_id)
     vehicle = session.exec(
         select(SpecialPurposeVehicle)
         .where(SpecialPurposeVehicle.id == vehicle_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     ).first()
     if vehicle is None:
@@ -48,12 +61,26 @@ def _lock_holding(session: SessionDep, user_id: int, vehicle_id: int) -> Holding
     ).first()
 
 
-def _credit(session: SessionDep, holding: Holding | None, user_id: int, vehicle_id: int, shares: int) -> None:
-    if holding is None:
-        holding = Holding(user_id=user_id, vehicle_id=vehicle_id, shares=0)
+def _lock_or_create_holding(session: SessionDep, user_id: int, vehicle_id: int) -> Holding:
+    """
+    Lock the user's holding in the vehicle, creating it with 0 shares if missing.
+
+    A missing row can't be locked, so two purchases crediting the same new holding
+    would both insert it and one would fail on the unique constraint. ON CONFLICT
+    DO NOTHING makes the second insert wait for the first to commit, then skip.
+    """
+    now = utcnow()
+    session.exec(
+        insert(Holding)
+        .values(user_id=user_id, vehicle_id=vehicle_id, shares=0, created_on=now, modified_on=now)
+        .on_conflict_do_nothing(index_elements=["user_id", "vehicle_id"])
+    )
+    return _lock_holding(session, user_id, vehicle_id)
+
+
+def _credit(session: SessionDep, holding: Holding, shares: int) -> None:
     holding.shares += shares
     session.add(holding)
-
 
 
 def purchase_from_broker(
@@ -76,8 +103,8 @@ def purchase_from_broker(
         locked_vehicle.available_shares -= shares
         session.add(locked_vehicle)
 
-        holding = _lock_holding(session, user.id, locked_vehicle.id)
-        _credit(session, holding, user.id, locked_vehicle.id, shares)
+        holding = _lock_or_create_holding(session, user.id, locked_vehicle.id)
+        _credit(session, holding, shares)
 
         transaction = Transaction(
             from_user_id=None,
@@ -112,10 +139,14 @@ def purchase_from_user(
         vehicle = _get_or_404(session, SpecialPurposeVehicle, vehicle_id)
 
         # Lock both holding rows in a consistent order (by user id) to avoid deadlocks
-        # between two users trading with each other at the same time.
+        # between two users trading with each other at the same time. The buyer's
+        # row is created if missing; if the purchase fails, the rollback removes it.
         locked: dict[int, Holding | None] = {}
         for user_id in sorted((user.id, from_user_id)):
-            locked[user_id] = _lock_holding(session, user_id, vehicle_id)
+            if user_id == user.id:
+                locked[user_id] = _lock_or_create_holding(session, user_id, vehicle_id)
+            else:
+                locked[user_id] = _lock_holding(session, user_id, vehicle_id)
 
         seller_holding = locked[from_user_id]
         available = seller_holding.shares if seller_holding else 0
@@ -127,7 +158,7 @@ def purchase_from_user(
 
         seller_holding.shares -= shares
         session.add(seller_holding)
-        _credit(session, locked[user.id], user.id, vehicle_id, shares)
+        _credit(session, locked[user.id], shares)
 
         transaction = Transaction(
             from_user_id=from_user_id,

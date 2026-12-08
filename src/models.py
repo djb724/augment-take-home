@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends
+from sqlalchemy import BigInteger
 from sqlmodel import Field, Relationship, Session, SQLModel, UniqueConstraint, create_engine
 
 DATABASE_URL = os.environ.get(
@@ -90,7 +91,8 @@ class TransactionBase(BaseModel):
     vehicle_id: int = Field(foreign_key="specialpurposevehicle.id", index=True)
     amount: int = Field(gt=0)
     # Value of the shares moved, at the vehicle's share_value when the trade happened.
-    total_value: int = Field(ge=0)
+    # BIGINT: shares * share_value can exceed the int32 range of the other columns.
+    total_value: int = Field(ge=0, sa_type=BigInteger)
 
 
 class Transaction(TransactionBase, table=True):

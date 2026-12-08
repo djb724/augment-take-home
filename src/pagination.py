@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import Query
 from pydantic import BaseModel
 
-Offset = Annotated[int, Query(ge=0)]
+# Postgres OFFSET is a bigint; anything larger fails in the database instead of returning an empty page.
+Offset = Annotated[int, Query(ge=0, le=2**63 - 1)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 
 

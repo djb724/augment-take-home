@@ -47,6 +47,16 @@ Authenticated endpoints use HTTP Basic auth with the email and password: click *
 
 All tables have `id` and `created_on`; every table except `transaction` also has `modified_on`.
 
+## Tests
+
+With the database running (`docker compose up db`):
+
+```sh
+uv run pytest
+```
+
+Tests use a separate `app_test` database on the same server (override with `TEST_DATABASE_URL`), created and migrated automatically.
+
 ## Database migrations
 
 Migrations are managed with [Alembic](https://alembic.sqlalchemy.org/) in `migrations/`.

@@ -114,7 +114,7 @@ def test_total_counts_all_pages(client, busy_user):
         assert history(client, me, offset=offset, limit=5)["total"] == 12
 
 
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}])
 def test_invalid_pagination_is_rejected(client, make, params):
     r = client.get("/transactions", params=params, auth=auth(make.user()))
 
