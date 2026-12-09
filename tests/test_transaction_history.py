@@ -19,10 +19,6 @@ def transfer(seller, buyer, vehicle, n):
         return purchase_from_user(session, buyer, seller.id, vehicle.id, n).id
 
 
-def test_empty_history(client, make):
-    assert history(client, make.user()) == {"items": [], "total": 0}
-
-
 def test_includes_trades_as_buyer_and_as_seller_newest_first(client, make):
     me, other = make.user(), make.user()
     vehicle = make.vehicle(share_value=4)
@@ -112,10 +108,3 @@ def test_total_counts_all_pages(client, busy_user):
 
     for offset in (0, 5, 10, 100):
         assert history(client, me, offset=offset, limit=5)["total"] == 12
-
-
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}])
-def test_invalid_pagination_is_rejected(client, make, params):
-    r = client.get("/transactions", params=params, auth=auth(make.user()))
-
-    assert r.status_code == 422

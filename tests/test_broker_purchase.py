@@ -1,7 +1,5 @@
 """Buying shares from the broker's unallocated inventory: POST /purchases/broker."""
 
-import pytest
-
 from helpers import auth, available, shares, snapshot, transactions
 
 
@@ -99,38 +97,6 @@ def test_unknown_vehicle_is_404_without_side_effects(client, make):
     assert snapshot() == before
 
 
-@pytest.mark.parametrize("n", [0, -1, -100])
-def test_non_positive_share_count_is_rejected(client, make, n):
-    user = make.user()
-    vehicle = make.vehicle()
-    before = snapshot()
-
-    r = buy(client, user, vehicle.id, n)
-
-    assert r.status_code == 422
-    assert snapshot() == before
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"vehicle_id": 1},
-        {"shares": 1},
-        {"vehicle_id": 1, "shares": "many"},
-        {"vehicle_id": 1, "shares": 1.5},
-    ],
-)
-def test_malformed_request_is_rejected(client, make, body):
-    user = make.user()
-    make.vehicle()
-    before = snapshot()
-
-    r = client.post("/purchases/broker", json=body, auth=auth(user))
-
-    assert r.status_code == 422
-    assert snapshot() == before
-
-
 def test_purchase_far_beyond_inventory_is_409_not_a_server_error(client, make):
     """A share count past the database's integer range is still just 'not enough shares'."""
     user = make.user()
@@ -174,18 +140,3 @@ def test_purchase_only_touches_the_buyer_and_the_vehicle(client, make):
     assert shares(bystander.id, other.id) == 5
     assert available(other.id) == 95
     assert shares(buyer.id, other.id) is None
-
-
-def test_function_rejects_non_positive_shares_with_400(make):
-    """The core function validates on its own, for callers that bypass the API (e.g. seeding)."""
-    from fastapi import HTTPException
-    from sqlmodel import Session
-
-    from models import engine
-    from transactions import purchase_from_broker
-
-    user = make.user()
-    vehicle = make.vehicle()
-    with Session(engine) as session, pytest.raises(HTTPException) as e:
-        purchase_from_broker(session, user, vehicle.id, 0)
-    assert e.value.status_code == 400

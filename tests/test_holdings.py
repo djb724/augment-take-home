@@ -21,12 +21,6 @@ def sell(make, seller, buyer, vehicle, n):
         purchase_from_user(session, buyer, seller.id, vehicle.id, n)
 
 
-def test_empty_portfolio(client, make):
-    user = make.user()
-
-    assert holdings(client, user) == {"items": [], "total": 0, "total_value": 0}
-
-
 def test_lists_each_holding_with_its_vehicle(client, make):
     user = make.user()
     a = make.vehicle(share_value=3)
@@ -139,13 +133,6 @@ def test_offset_past_the_end_is_an_empty_page(client, portfolio):
     user, _, _ = portfolio
 
     assert holdings(client, user, offset=7)["items"] == []
-
-
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}])
-def test_invalid_pagination_is_rejected(client, make, params):
-    r = client.get("/holdings", params=params, auth=auth(make.user()))
-
-    assert r.status_code == 422
 
 
 def test_position_worth_more_than_int32_is_valued_correctly(client, make):

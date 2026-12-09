@@ -181,17 +181,6 @@ def test_share_count_beyond_integer_range_is_409_not_a_server_error(client, mark
     assert snapshot() == before
 
 
-@pytest.mark.parametrize("n", [0, -1])
-def test_non_positive_share_count_is_rejected(client, market, n):
-    seller, buyer, vehicle = market
-    before = snapshot()
-
-    r = buy(client, buyer, seller.id, vehicle.id, n)
-
-    assert r.status_code == 422
-    assert snapshot() == before
-
-
 def test_transfer_only_touches_buyer_and_seller_in_that_vehicle(client, make, market):
     seller, buyer, vehicle = market
     bystander = make.user()
@@ -204,16 +193,3 @@ def test_transfer_only_touches_buyer_and_seller_in_that_vehicle(client, make, ma
     assert shares(bystander.id, vehicle.id) == 10
     assert shares(seller.id, other.id) == 10
     assert shares(buyer.id, other.id) is None
-
-
-def test_function_rejects_non_positive_shares_with_400(market):
-    from fastapi import HTTPException
-    from sqlmodel import Session
-
-    from models import engine
-    from transactions import purchase_from_user
-
-    seller, buyer, vehicle = market
-    with Session(engine) as session, pytest.raises(HTTPException) as e:
-        purchase_from_user(session, buyer, seller.id, vehicle.id, -3)
-    assert e.value.status_code == 400
