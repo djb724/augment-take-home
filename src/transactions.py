@@ -41,53 +41,48 @@ def _take_from_broker(
 ) -> SpecialPurposeVehicle:
     """
     Remove `shares` from the vehicle's unallocated inventory, if it has that many,
-    and return the updated vehicle row. The UPDATE checks, debits and locks the
-    row in one statement.
+    and return the updated vehicle row.
     """
     _check_id(SpecialPurposeVehicle, vehicle_id)
-    vehicle = None
-    if shares <= _MAX_INT:
-        vehicle = session.exec(
-            update(SpecialPurposeVehicle)
-            .where(
-                SpecialPurposeVehicle.id == vehicle_id,
-                SpecialPurposeVehicle.available_shares >= shares,
-            )
-            .values(available_shares=SpecialPurposeVehicle.available_shares - shares)
-            .returning(SpecialPurposeVehicle)
-            .execution_options(populate_existing=True)
-        ).scalar_one_or_none()
+    vehicle = session.get(
+        SpecialPurposeVehicle, vehicle_id, with_for_update={"key_share": True}
+    )
     if vehicle is None:
-        current = _get_or_404(session, SpecialPurposeVehicle, vehicle_id)
+        raise _not_found(SpecialPurposeVehicle, vehicle_id)
+    if vehicle.available_shares < shares:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Only {current.available_shares} shares available",
+            detail=f"Only {vehicle.available_shares} shares available",
         )
+    session.exec(
+        update(SpecialPurposeVehicle)
+        .where(SpecialPurposeVehicle.id == vehicle_id)
+        .values(available_shares=SpecialPurposeVehicle.available_shares - shares)
+    )
     return vehicle
 
 
 def _debit(session: SessionDep, user_id: int, vehicle_id: int, shares: int) -> None:
     """Remove `shares` from the user's holding, if they own that many."""
-    debited = None if shares > _MAX_INT else session.exec(
-        update(Holding)
-        .where(
-            Holding.user_id == user_id,
-            Holding.vehicle_id == vehicle_id,
-            Holding.shares >= shares,
-        )
-        .values(shares=Holding.shares - shares)
-        .returning(Holding.id)
-    ).scalar_one_or_none()
-    if debited is None:
-        owned = session.exec(
-            select(Holding.shares).where(
-                Holding.user_id == user_id, Holding.vehicle_id == vehicle_id
-            )
-        ).first()
+    # Lock the holding row so no concurrent trade can change it between the
+    # check and the update. key_share makes it FOR NO KEY UPDATE, the lock a plain
+    # UPDATE takes; FOR UPDATE would also block concurrent foreign-key checks.
+    holding = session.exec(
+        select(Holding)
+        .where(Holding.user_id == user_id, Holding.vehicle_id == vehicle_id)
+        .with_for_update(key_share=True)
+    ).first()
+    owned = holding.shares if holding else 0
+    if owned < shares:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Seller only owns {owned or 0} shares",
+            detail=f"Seller only owns {owned} shares",
         )
+    session.exec(
+        update(Holding)
+        .where(Holding.id == holding.id)
+        .values(shares=Holding.shares - shares)
+    )
 
 
 def _credit(session: SessionDep, user_id: int, vehicle_id: int, shares: int) -> None:
