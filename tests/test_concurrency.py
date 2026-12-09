@@ -10,7 +10,15 @@ of hoping the threads happen to collide.
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-from helpers import available, outcome, run_blocked_behind, shares, transactions
+from helpers import (
+    available,
+    outcome,
+    row_locked,
+    run_blocked_behind,
+    shares,
+    transactions,
+    wait_for_lock_waiters,
+)
 from transactions import purchase_from_broker, purchase_from_user
 
 VEHICLE_ROW = "SELECT id FROM specialpurposevehicle WHERE id = :vehicle_id"
@@ -70,12 +78,34 @@ def test_users_trading_with_each_other_simultaneously_do_not_deadlock(make):
     assert (shares(a.id, vehicle.id), shares(b.id, vehicle.id)) == (50, 50)
 
 
+def test_unrelated_trades_in_the_same_vehicle_run_in_parallel(make):
+    """A trade between A and B, stuck waiting on A's holding, doesn't hold up C selling to D."""
+    a, b, c, d = (make.user() for _ in range(4))
+    vehicle = make.vehicle()
+    make.buy(a, vehicle, 5)
+    make.buy(c, vehicle, 5)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with row_locked(
+            "SELECT id FROM holding WHERE user_id = :a AND vehicle_id = :v", a=a.id, v=vehicle.id
+        ):
+            stuck = pool.submit(outcome, purchase_from_user, b, a.id, vehicle.id, 1)
+            wait_for_lock_waiters(1)
+            unrelated = pool.submit(outcome, purchase_from_user, d, c.id, vehicle.id, 1)
+            assert unrelated.result(timeout=5) == "ok"
+            assert not stuck.done()
+        assert stuck.result(timeout=5) == "ok"
+
+    assert (shares(a.id, vehicle.id), shares(b.id, vehicle.id)) == (4, 1)
+    assert (shares(c.id, vehicle.id), shares(d.id, vehicle.id)) == (4, 1)
+
+
 def test_sale_and_broker_purchase_by_the_same_holder_do_not_deadlock(make):
     """
     `holder` sells to `buyer` while also buying more of the same vehicle from the
-    broker. Every holding row already exists. The sale holds the holder's holding
-    row; the broker purchase holds the vehicle row and wants that holding. The
-    sale must not then need the vehicle row the broker purchase is holding.
+    broker. Every holding row already exists. Both need the vehicle row and the
+    holder's holding row; they must not each end up holding one and waiting for
+    the other.
     """
     holder, buyer = make.user(), make.user()
     vehicle = make.vehicle()
